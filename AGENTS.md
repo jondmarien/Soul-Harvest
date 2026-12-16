@@ -1,4 +1,4 @@
-# AGENTS.md: RobloxVS
+# AGENTS.md: Soul Harvest
 
 Rules for Codex (and any other coding agent) working on this Roblox project for Jon.
 

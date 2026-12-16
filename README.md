@@ -1,10 +1,12 @@
-# RobloxVS
+# Soul Harvest
 
-**RobloxVS** is a co-op **bullet heaven** for Roblox. It builds on the Vampire Survivors core loop: you move (auto-attacking weapons do the shooting), survive growing waves of enemies, collect XP gems, and pick upgrades on every level-up. On top of that it adds Rogue: Genesia-style flair: **Soul Cards** as level-up picks (including weapon evolutions), a branching **node map** between fights, and **heroes** with their own stats.
+![Soul Harvest playtest: the Wanderer in the arena at level 8, enemies closing in while Starfall bolts and orbiting blades fly, with the health and XP HUD along the top](docs/m1-playtest.png)
+
+**Soul Harvest** is a co-op **bullet heaven** for Roblox. It builds on the Vampire Survivors core loop: you move (auto-attacking weapons do the shooting), survive growing waves of enemies, collect XP gems, and pick upgrades on every level-up. On top of that it adds Rogue: Genesia-style flair: **Soul Cards** as level-up picks (including weapon evolutions), a branching **node map** between fights, and **heroes** with their own stats.
 
 It's built with [Rojo](https://rojo.space/docs/v7/) and [Rokit](https://github.com/rojo-rbx/rokit): Luau lives in files on disk and syncs into Roblox Studio.
 
-> **Branch note:** `main` holds Milestone 1. Milestone 2 (seeded six-stage runs, node map, squad voting, gold, shops, events and boss results) is on the `milestone-2` branch; the structure below describes that code.
+> **Branch note:** `main` holds Milestones 1 and 2. Milestone 2 added seeded six-stage runs, the node map, squad voting, gold, shops, events and boss results; the structure below describes that code.
 
 ## Toolchain
 
@@ -139,7 +141,7 @@ It exits non-zero on any failure. Only pure modules are covered; nothing that ne
 | Milestone | Scope | Status |
 | --- | --- | --- |
 | M1 | Playable bullet heaven prototype | ✅ Done, merged into `main` |
-| M2 | Seeded six-stage runs, node map, squad voting, gold, shops, events, boss results | ✅ Done on branch `milestone-2` |
+| M2 | Seeded six-stage runs, node map, squad voting, gold, shops, events, boss results | ✅ Done, merged into `main` |
 | M3 | Saved data + hub + co-op revives | Planned |
 | M4 | Soul Shop + earn-only gacha | Planned |
 | M5 | Dailies + streaks | Planned |
