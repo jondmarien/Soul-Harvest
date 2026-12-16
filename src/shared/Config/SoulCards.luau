@@ -1,52 +1,44 @@
 --!strict
--- Soul Cards (Rogue: Genesia style passive picks offered on level-up).
-
-export type SoulCardRarity = "Common" | "Rare" | "Heroic"
-
-export type SoulCardId = "SwiftSoul" | "SharpenedEdge" | "SoulMagnet"
-
-export type StatModifier = {
-	stat: string, -- e.g. "moveSpeed", "damage", "pickupRadius"
-	multiplier: number?, -- e.g. 1.1 = +10%
-	additive: number?,
-}
-
-export type SoulCardDefinition = {
-	id: SoulCardId,
-	displayName: string,
+export type Rarity = "Common" | "Rare" | "Heroic" | "Evolution"
+export type Card = {
+	name: string,
+	rarity: Rarity,
 	description: string,
-	rarity: SoulCardRarity,
-	maxStacks: number,
-	modifiers: { StatModifier },
+	damage: number?,
+	speed: number?,
+	pickup: number?,
+	fireRate: number?,
+	health: number?,
 }
 
-local SoulCards: { [SoulCardId]: SoulCardDefinition } = {
-	SwiftSoul = {
-		id = "SwiftSoul",
-		displayName = "Swift Soul",
-		description = "+8% movement speed per stack.",
+local cards: { [string]: Card } = {
+	Haste = {
+		name = "Haste",
 		rarity = "Common",
-		maxStacks = 5,
-		modifiers = { { stat = "moveSpeed", multiplier = 1.08 } },
+		description = "+20% fire rate\nUnlocks Starfall at Bolt Lv 5",
+		fireRate = 1.2,
 	},
-	SharpenedEdge = {
-		id = "SharpenedEdge",
-		displayName = "Sharpened Edge",
-		description = "+12% weapon damage per stack.",
-		rarity = "Rare",
-		maxStacks = 5,
-		modifiers = { { stat = "damage", multiplier = 1.12 } },
-	},
-	SoulMagnet = {
-		id = "SoulMagnet",
-		displayName = "Soul Magnet",
-		description = "+30% XP gem pickup radius per stack.",
+	SoulMagnet = { name = "Soul Magnet", rarity = "Common", description = "+35% gem pickup radius", pickup = 1.35 },
+	SharpenedEdge = { name = "Keen Edge", rarity = "Rare", description = "+25% damage to all attacks", damage = 1.25 },
+	Vitality = { name = "Vitality", rarity = "Rare", description = "+30 max HP\nHeal 30 HP", health = 30 },
+	BloodPact = {
+		name = "Blood Pact",
 		rarity = "Heroic",
-		maxStacks = 3,
-		modifiers = { { stat = "pickupRadius", multiplier = 1.3 } },
+		description = "+60% damage\n-20% move speed",
+		damage = 1.6,
+		speed = 0.8,
 	},
+	Overdrive = {
+		name = "Overdrive",
+		rarity = "Heroic",
+		description = "+65% fire rate\n-25% gem pickup radius",
+		fireRate = 1.65,
+		pickup = 0.75,
+	},
+	Starfall = { name = "Starfall", rarity = "Evolution", description = "Evolve Soul Bolt\nFire four empowered bolts" },
 }
 
--- TODO: add more cards, rarity weights for the 3-card draw, and card synergies.
-
-return table.freeze(SoulCards)
+for _, card in cards do
+	table.freeze(card)
+end
+return table.freeze(cards)
