@@ -29,12 +29,16 @@ export type Fighter = {
 	ticket: number,
 	owned: { [string]: number },
 }
-type Gem = { gold: number, expires: number?, pos: Vector3, value: number, target: Fighter? }
+-- Gems carry XP and gold, may expire, and each live one gets a monotonic render
+-- ID. The slot key is a pool index and is reused freely; the render ID is not.
+type Gem = { gold: number, expires: number?, pos: Vector3, value: number, target: Fighter?, render: number }
 
 local Progression = {}
 local fighters: { [Player]: Fighter } = {}
 local gems: { [number]: Gem } = {}
-local nextGem, nextTicket = 0, 0
+local capacity = 200
+local free: { number } = {}
+local nextSlot, nextRender, nextTicket = 0, 0, 0
 local rng = Random.new()
 local now = 0
 
@@ -102,16 +106,30 @@ function Progression.remove(player: Player)
 end
 
 function Progression.drop(pos: Vector3, value: number, gold: number)
-	local id = nextGem % 400 + 1
-	nextGem += 1
-	local old = gems[id]
-	gems[id] = {
-		pos = pos,
-		value = value + (if old then old.value else 0),
-		gold = gold + (if old then old.gold else 0),
-		target = nil,
-		expires = if old then old.expires else nil,
-	}
+	-- A slot is reused only after it is freed by a pickup, so an uncollected gem
+	-- keeps its place and its XP until someone collects it. The pool merges into
+	-- the nearest existing gem only when every slot is genuinely occupied.
+	local slot = if #free > 0 then table.remove(free) else nextSlot + 1
+	if slot > capacity then
+		local nearest, best = nil, math.huge
+		for id, gem in gems do
+			local dist = (gem.pos - pos).Magnitude
+			if dist < best then
+				nearest, best = id, dist
+			end
+		end
+		if nearest then
+			local gem = gems[nearest]
+			gem.value += value
+			gem.gold += gold
+		end
+		return
+	end
+	nextSlot = math.max(nextSlot, slot)
+	nextRender += 1
+	-- A reused slot carries a fresh render ID so the client spawns the gem at its
+	-- own position instead of sliding an unrelated sprite across the arena.
+	gems[slot] = { pos = pos, value = value, gold = gold, target = nil, expires = nil, render = nextRender }
 end
 function Progression.expire(at: number)
 	for _, gem in gems do
@@ -202,6 +220,7 @@ function Progression.step(active: { Fighter }, time: number, dt: number, allowOf
 				target.xp += gem.value
 				target.gold += gem.gold
 				gems[id] = nil
+				table.insert(free, id)
 			else
 				gem.pos += offset.Unit * hero.magnetSpeed * dt
 			end
@@ -240,8 +259,13 @@ end
 
 function Progression.snapshot(): { Vector3 }
 	local packed = {}
-	for id, gem in gems do
-		table.insert(packed, Vector3.new(gem.pos.X, if gem.gold > 0 then -id else id, gem.pos.Z))
+	for _, gem in gems do
+		-- The client picks its sprite pool from the sign of Y (coins render below
+		-- zero, gems above) and keys the sprite by the signed value inside that
+		-- pool. The magnitude is therefore the gem's stable render ID, and it is
+		-- drawn from its own counter rather than from the reusable slot index.
+		local render = if gem.gold > 0 then -gem.render else gem.render
+		table.insert(packed, Vector3.new(gem.pos.X, render, gem.pos.Z))
 	end
 	return packed
 end
@@ -250,6 +274,8 @@ function Progression.reset()
 	now = 0
 	table.clear(fighters)
 	table.clear(gems)
+	table.clear(free)
+	nextSlot, nextRender = 0, 0
 end
 
 return Progression

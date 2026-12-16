@@ -8,6 +8,7 @@ local period = 1 / require(storage.Shared.Config.Enemies).snapshotHz
 local horde = require(script.Parent.HordeService)
 local combat = require(script.Parent.CombatService)
 local progression = require(script.Parent.ProgressionService)
+local movement = require(script.Parent.MovementGuard)
 local arena = require(script.Parent.Arena)
 local route = require(script.Parent.NodeMapService)
 local vote = require(script.Parent.VoteService)
@@ -61,6 +62,7 @@ local function reset()
 	vote.cancel()
 	route.reset()
 	deadline, started, elapsed, cleared = 0, 0, 0, 0
+	movement.reset()
 	clearCombat()
 end
 
@@ -146,24 +148,24 @@ local function lobby(t: number)
 	eventName = ""
 end
 
-local function updateRoster()
+local function updateRoster(dt: number)
 	for player in roster do
 		local f = fighters[player]
 		if f and not alive(f) then
 			roster[player] = nil
 			progression.remove(player)
+			movement.forget(player)
 			continue
 		end
 		local character = player.Character
 		local body = character and character:FindFirstChildOfClass("Humanoid")
 		local root = body and body.RootPart
 		if body and root and body.Health > 0 and player.Presence == Enum.PlayerPresence.Connected then
+			-- The character is unanchored and client-owned, so the position it reports
+			-- is only a claim. Everything downstream (gem pickups, enemy contact, the
+			-- HUD) reads the server-accepted position instead of the raw one.
 			local p = root.Position
-			local pos = Vector3.new(
-				math.clamp(p.X, -arena.halfSize, arena.halfSize),
-				0,
-				math.clamp(p.Z, -arena.halfSize, arena.halfSize)
-			)
+			local pos = movement.accept(player, body, Vector3.new(p.X, 0, p.Z), dt, body.WalkSpeed)
 			if not f then
 				f = progression.track(player, body, pos, nil)
 				fighters[player] = f
@@ -242,7 +244,7 @@ local function simulate(t: number, dt: number)
 		return
 	end
 	elapsed = t - started
-	updateRoster()
+	updateRoster(dt)
 	local active, ids = living()
 	if #active == 0 then
 		if next(roster) == nil then
@@ -390,6 +392,7 @@ function Manager.init()
 		heldHealth[player] = nil
 		roster[player], fighters[player], last[player] = nil, nil, nil
 		progression.remove(player)
+		movement.forget(player)
 	end)
 	local accumulated = 0
 	local step = 1 / 30
