@@ -1,30 +1,22 @@
 --!strict
--- Playable hero definitions (base stats + starting weapon).
-
-local Weapons = require(script.Parent.Weapons)
-
-export type HeroId = "Wanderer"
-
-export type HeroDefinition = {
-	id: HeroId,
-	displayName: string,
+export type Hero = {
 	maxHealth: number,
-	moveSpeed: number, -- studs per second
-	startingWeapon: Weapons.WeaponId,
-	passiveDescription: string,
+	moveSpeed: number,
+	pickupRadius: number,
+	magnetSpeed: number,
+	firstLevelXP: number,
+	xpGrowth: number,
+	choiceShield: number,
 }
 
-local Heroes: { [HeroId]: HeroDefinition } = {
-	Wanderer = {
-		id = "Wanderer",
-		displayName = "Wanderer",
-		maxHealth = 100,
-		moveSpeed = 16,
-		startingWeapon = "SoulBolt",
-		passiveDescription = "No passive yet.",
-	},
+local wanderer: Hero = {
+	maxHealth = 100,
+	moveSpeed = 16,
+	pickupRadius = 18,
+	magnetSpeed = 42,
+	firstLevelXP = 4,
+	xpGrowth = 4,
+	choiceShield = 8,
 }
 
--- TODO: add more heroes, rarities, and unlock/gacha data (no monetization without Jon's OK).
-
-return table.freeze(Heroes)
+return table.freeze({ Wanderer = table.freeze(wanderer) })
