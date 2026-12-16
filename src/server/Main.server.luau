@@ -1,8 +1,6 @@
 --!strict
-local DataService = require(script.Parent.DataService)
-local ProgressionService = require(script.Parent.ProgressionService)
-local RunManager = require(script.Parent.RunManager)
+local data = require(script.Parent.DataService)
+local run = require(script.Parent.RunManager)
 
-DataService.init()
-ProgressionService.init()
-RunManager.init()
+data.init()
+run.init()

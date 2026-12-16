@@ -18,12 +18,23 @@
         "VoteNode": {
           "$className": "RemoteEvent"
         },
+        "RunState": { "$className": "RemoteEvent" },
+        "ShopState": { "$className": "RemoteEvent" },
+        "ShopBuy": { "$className": "RemoteEvent" },
+        "ShopReady": { "$className": "RemoteEvent" },
+        "RunResults": { "$className": "RemoteEvent" },
+        "ResultsReturn": { "$className": "RemoteEvent" },
         "DamageNumbers": {
           "$className": "RemoteEvent"
         }
       }
     },
 
+    "ServerStorage": {
+      "$className": "ServerStorage",
+      "$ignoreUnknownInstances": true,
+      "Tests": { "$path": "src/tests" }
+    },
     "ServerScriptService": {
       "Server": {
         "$path": "src/server"

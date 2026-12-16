@@ -1,0 +1,50 @@
+--!strict
+local function item(id: string, label: string, price: number, limit: number)
+	return table.freeze({ itemId = id, label = label, price = price, limit = limit })
+end
+return table.freeze({
+	stages = 6,
+	retries = 20,
+	minNodes = 2,
+	maxNodes = 3,
+	weights = table.freeze({ Normal = 60, Elite = 20, Shop = 10, Mystery = 10 }),
+	stageTime = 75,
+	loadGrace = 10,
+	interlude = 3,
+	collectAfter = 5,
+	voteTime = 15,
+	unanimous = 1,
+	preview = 2,
+	shopTime = 30,
+	eventTime = 6,
+	resultsTime = 20,
+	heal = 0.4,
+	elite = table.freeze({
+		times = table.freeze({ 10, 35, 60 }),
+		hp = 8,
+		radius = 1.6,
+		damage = 2,
+		speed = 0.8,
+		xp = 10,
+	}),
+	gold = table.freeze({ chance = 0.1, normal = 1, elite = 5, boss = 25 }),
+	shop = table.freeze({
+		item("Heal", "Heal 40%", 8, 2),
+		item("Card", "Soul Card", 15, 1),
+		item("Bolt", "+1 Bolt level", 20, 1),
+		item("Reroll", "Reroll charge", 10, 2),
+	}),
+	boss = table.freeze({
+		hp = 2500,
+		perPlayer = 0.5,
+		radius = 4,
+		damage = 25,
+		speed = 6,
+		interval = 8,
+		burst = 15,
+		range = 14,
+		timeout = 180,
+		waves = 0.5,
+	}),
+	limits = table.freeze({ VoteNode = 0.25, ShopBuy = 0.3, ShopReady = 0.5, ResultsReturn = 1, PickCard = 0.2 }),
+})
