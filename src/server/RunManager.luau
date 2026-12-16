@@ -5,6 +5,7 @@ local runService = game:GetService("RunService")
 local horde = require(script.Parent.HordeService)
 local combat = require(script.Parent.CombatService)
 local progression = require(script.Parent.ProgressionService)
+local movement = require(script.Parent.MovementGuard)
 local arena = require(script.Parent.Arena)
 local snapshotHz = require(storage.Shared.Config.Enemies).snapshotHz
 
@@ -19,12 +20,15 @@ local function simulate()
 		local body = character and character:FindFirstChildOfClass("Humanoid")
 		local root = body and body.RootPart
 		if body and root and body.Health > 0 and player.Presence == Enum.PlayerPresence.Connected then
+			-- The character is unanchored and client-owned, so the position it reports
+			-- is only a claim. Everything downstream (gem pickups, enemy contact, the
+			-- HUD) reads the server-accepted position instead of the raw one.
 			local p = root.Position
-			if math.abs(p.X) <= arena.halfSize and math.abs(p.Z) <= arena.halfSize then
-				table.insert(active, progression.track(player, body, Vector3.new(p.X, 0, p.Z), elapsed))
-			end
+			local pos = movement.accept(player, body, Vector3.new(p.X, 0, p.Z), step, body.WalkSpeed)
+			table.insert(active, progression.track(player, body, pos, elapsed))
 		elseif not body or body.Health <= 0 then
 			progression.remove(player)
+			movement.forget(player)
 		end
 	end
 	if #active == 0 then
@@ -33,6 +37,7 @@ local function simulate()
 			horde.reset()
 			combat.reset()
 			progression.reset()
+			movement.reset()
 			storage.Remotes.SyncEnemies:FireAllClients(0, {}, {}, {}, {})
 		end
 		return

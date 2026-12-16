@@ -25,12 +25,14 @@ export type Fighter = {
 	ticket: number,
 	owned: { [string]: number },
 }
-type Gem = { pos: Vector3, value: number, target: Fighter? }
+type Gem = { pos: Vector3, value: number, target: Fighter?, render: number }
 
 local Progression = {}
 local fighters: { [Player]: Fighter } = {}
 local gems: { [number]: Gem } = {}
-local nextGem, nextTicket = 0, 0
+local capacity = 200
+local free: { number } = {}
+local nextSlot, nextRender, nextTicket = 0, 0, 0
 local rng = Random.new()
 local now = 0
 
@@ -71,11 +73,28 @@ function Progression.remove(player: Player)
 end
 
 function Progression.drop(pos: Vector3, value: number)
-	-- Merge overflow to keep stationary drops bounded without losing XP.
-	local id = nextGem % 200 + 1
-	nextGem += 1
-	local old = gems[id]
-	gems[id] = { pos = pos, value = value + (if old then old.value else 0), target = nil }
+	-- A slot is reused only after it is freed by a pickup, so an uncollected gem
+	-- keeps its place and its XP until someone collects it. The pool merges into
+	-- the nearest existing gem only when every slot is genuinely occupied.
+	local slot = if #free > 0 then table.remove(free) else nextSlot + 1
+	if slot > capacity then
+		local nearest, best = nil, math.huge
+		for id, gem in gems do
+			local dist = (gem.pos - pos).Magnitude
+			if dist < best then
+				nearest, best = id, dist
+			end
+		end
+		if nearest then
+			gems[nearest].value += value
+		end
+		return
+	end
+	nextSlot = math.max(nextSlot, slot)
+	nextRender += 1
+	-- A reused slot carries a fresh render ID so the client spawns the gem at its
+	-- own position instead of sliding an unrelated sprite across the arena.
+	gems[slot] = { pos = pos, value = value, target = nil, render = nextRender }
 end
 
 local function levelUp(f: Fighter)
@@ -167,6 +186,7 @@ function Progression.step(active: { Fighter }, time: number, dt: number)
 			if offset.Magnitude <= 2 + hero.magnetSpeed * dt then
 				target.xp += gem.value
 				gems[id] = nil
+				table.insert(free, id)
 			else
 				gem.pos += offset.Unit * hero.magnetSpeed * dt
 			end
@@ -196,8 +216,8 @@ end
 
 function Progression.snapshot(): { Vector3 }
 	local packed = {}
-	for id, gem in gems do
-		table.insert(packed, Vector3.new(gem.pos.X, id, gem.pos.Z))
+	for _, gem in gems do
+		table.insert(packed, Vector3.new(gem.pos.X, gem.render, gem.pos.Z))
 	end
 	return packed
 end
@@ -205,6 +225,8 @@ end
 function Progression.reset()
 	table.clear(fighters)
 	table.clear(gems)
+	table.clear(free)
+	nextSlot, nextRender = 0, 0
 end
 
 return Progression

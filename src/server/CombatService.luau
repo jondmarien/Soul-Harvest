@@ -19,32 +19,61 @@ local function strike(enemy: horde.Enemy, amount: number)
 	table.insert(hits, Vector3.new(enemy.pos.X, damage, enemy.pos.Z))
 end
 
+-- Fraction of the step at which the swept bolt first enters an enemy hitbox.
+-- A bolt that begins inside the hitbox enters at zero; nil means the segment
+-- never reaches it, so a bolt only ever hits what it actually crosses.
+function Combat.entryTime(origin: Vector3, travel: Vector3, center: Vector3, reach: number): number?
+	local toCenter = center - origin
+	local offset = toCenter:Dot(toCenter)
+	if offset <= reach * reach then
+		return 0
+	end
+	local length = travel:Dot(travel)
+	if length <= 0 then
+		return nil
+	end
+	local along = toCenter:Dot(travel)
+	local discriminant = along * along - length * (offset - reach * reach)
+	if discriminant < 0 then
+		return nil
+	end
+	local entry = (along - math.sqrt(discriminant)) / length
+	if entry < 0 or entry > 1 then
+		return nil
+	end
+	return entry
+end
+
 local function fire(f: progression.Fighter, enemies: Enemies, time: number)
 	local stats = if f.evolved then bolt.evolution.stats else bolt.levels[f.boltLevel]
-	local targeted: { [number]: boolean } = {}
-	for _ = 1, stats.amount do
-		local target: horde.Enemy? = nil
-		local best = bolt.range
-		for id, enemy in enemies do
-			local dist = (enemy.pos - f.pos).Magnitude
-			if dist < best and not targeted[id] then
-				target, best = enemy, dist
-			end
+	-- Rank in-range enemies once per volley. The first shots of a volley take
+	-- distinct targets, then the volley cycles back through the same list, so
+	-- Starfall and multi-shot ranks keep every shot against a lone enemy.
+	local ranked: { horde.Enemy } = {}
+	for _, enemy in enemies do
+		if (enemy.pos - f.pos).Magnitude < bolt.range then
+			table.insert(ranked, enemy)
 		end
-		if not target then
-			break
-		end
-		targeted[target.id] = true
+	end
+	if #ranked == 0 then
+		return
+	end
+	table.sort(ranked, function(a: horde.Enemy, b: horde.Enemy): boolean
+		local distA, distB = (a.pos - f.pos).Magnitude, (b.pos - f.pos).Magnitude
+		return if distA == distB then a.id < b.id else distA < distB
+	end)
+	f.nextShot = time + math.max(0.1, stats.cooldown / f.fireRate)
+	for i = 1, stats.amount do
+		local target = ranked[(i - 1) % #ranked + 1]
+		local offset = target.pos - f.pos
 		serial += 1
-		local dir = if best > 0 then (target.pos - f.pos).Unit else Vector3.new(1, 0, 0)
 		shots[serial] = {
 			pos = f.pos,
-			velocity = dir * bolt.speed,
+			velocity = (if offset.Magnitude > 0 then offset.Unit else Vector3.new(1, 0, 0)) * bolt.speed,
 			damage = stats.damage * f.damage,
 			remaining = bolt.range / bolt.speed,
 			owner = f,
 		}
-		f.nextShot = time + math.max(0.1, stats.cooldown / f.fireRate)
 	end
 end
 
@@ -79,15 +108,16 @@ function Combat.step(active: { progression.Fighter }, enemies: Enemies, time: nu
 			shots[id] = nil
 			continue
 		end
-		-- Sweep the full segment so fast projectiles cannot skip a target.
+		-- Sweep the full segment so fast projectiles cannot skip a target, and
+		-- keep the earliest entry so a bolt cannot pass through the first enemy
+		-- it touches to strike one behind it.
 		local travel = shot.velocity * math.min(dt, shot.remaining)
 		local first: horde.Enemy? = nil
 		local best = math.huge
 		for _, enemy in enemies do
-			local offset = enemy.pos - shot.pos
-			local t = math.clamp(offset:Dot(travel) / travel:Dot(travel), 0, 1)
-			if t < best and (offset - travel * t).Magnitude <= radius + bolt.radius then
-				first, best = enemy, t
+			local entry = Combat.entryTime(shot.pos, travel, enemy.pos, radius + bolt.radius)
+			if entry and entry < best then
+				first, best = enemy, entry
 			end
 		end
 		shot.pos += travel
