@@ -1,0 +1,4 @@
+std = "roblox"
+# Keep the generated Roblox std (roblox.yml) in the project on E: instead of selene's
+# default cache folder under %LOCALAPPDATA% on C:.
+roblox-std-source = "pinned"
