@@ -50,6 +50,26 @@ return function(t: any)
 		t.expect.equal(f.gold, 34)
 		t.expect.equal(f.boltLevel, 2)
 	end)
+	t.test("full health rejects Heal without charging gold or a purchase", function()
+		local f = progression.build({} :: any, {} :: any, Vector3.zero, nil)
+		local counts = {}
+		f.gold = 70
+		f.body.Health, f.body.MaxHealth = 100, 100
+		t.expect.falsy(shop.purchase(f, "Heal", counts), "full health heal")
+		t.expect.equal(f.gold, 70, "gold untouched")
+		t.expect.equal(f.body.Health, 100, "health untouched")
+		t.expect.equal(counts.Heal, nil, "purchase count untouched")
+		-- The rejected attempt must not consume one of the visit's two heals.
+		f.body.Health = 40
+		t.expect.truthy(shop.purchase(f, "Heal", counts), "damaged heal")
+		t.expect.equal(f.gold, 62)
+		t.expect.equal(counts.Heal, 1, "only the accepted heal counted")
+		-- Healing to full then trying again is rejected the same way.
+		f.body.Health = f.body.MaxHealth
+		t.expect.falsy(shop.purchase(f, "Heal", counts))
+		t.expect.equal(f.gold, 62)
+		t.expect.equal(counts.Heal, 1)
+	end)
 	t.test("rerolls consume a ticket, never renew the shield, and count across visits", function()
 		local f = progression.build({} :: any, {} :: any, Vector3.zero, nil)
 		f.gold = 40

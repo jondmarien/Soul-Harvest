@@ -60,6 +60,12 @@ function Shop.purchase(f: Fighter, id: string, counts: Counts): boolean
 	if not item or f.body.Health <= 0 or remaining(f, item, counts) <= 0 or f.gold < item.price then
 		return false
 	end
+	-- Heal restores health immediately and is capped at MaxHealth, so at full
+	-- health it would change nothing while still spending gold and one of the
+	-- visit's heal purchases. Reject it before any of that is deducted.
+	if id == "Heal" and f.body.Health >= f.body.MaxHealth then
+		return false
+	end
 	if id == "Card" then
 		if #f.offer > 0 then
 			return false

@@ -55,13 +55,32 @@ function Shop.init(screen: ScreenGui)
 			heading.Text = string.format("Shop    /    %d gold    /    %ds", run.gold, math.ceil(run.timeLeft))
 			for i, offer in s.offers do
 				local btn = buttons[i]
-				btn.Text = catalog[i].label .. "\n" .. offer.price .. " gold  •  " .. offer.remaining .. " left"
-				local can = not done and offer.remaining > 0 and run.gold >= offer.price
+				-- Heal restores health immediately, so at full health it would only
+				-- cost gold and use up one of the visit's purchases. The server
+				-- rejects it there; the button is disabled to match.
+				local wounded = run.health < run.maxHealth
+				local healing = offer.itemId == "Heal"
+				local can = not done and offer.remaining > 0 and run.gold >= offer.price and (not healing or wounded)
+				btn.Text = string.format(
+					"%s\n%d gold  •  %s",
+					catalog[i].label,
+					offer.price,
+					if healing and not wounded then "full health" else `{offer.remaining} left`
+				)
 				btn.Active = can
 				btn.BackgroundColor3 = if can then Color3.fromRGB(22, 116, 107) else Color3.fromRGB(61, 70, 94)
 			end
 			if fresh then
-				ui.focus(buttons[1])
+				-- Focus the first offer the squad can actually buy, so gamepad focus
+				-- does not land on a disabled Heal button at full health.
+				local first: TextButton = ready
+				for _, btn in buttons do
+					if btn.Active then
+						first = btn
+						break
+					end
+				end
+				ui.focus(first)
 			end
 		end
 	end

@@ -84,6 +84,10 @@ local function finish(victory: boolean, t: number)
 			level = if f then f.level else 1,
 			gold = if f then f.gold else 0,
 			seed = route.seed(),
+			-- Fighter membership, not survival: a squad member who died still owns a
+			-- fighter record and can restart, but a spectator who joined after the run
+			-- started never has one and would only be denied by ResultsReturn.
+			canReturn = f ~= nil,
 		}
 		remotes.RunResults:FireClient(player, result)
 	end
@@ -199,6 +203,10 @@ local function broadcast(t: number)
 			gold = if f then f.gold else 0,
 			rerolls = if f then f.rerolls else 0,
 			alive = f ~= nil and alive(f),
+			-- Health is server state; the client needs it to decide whether a heal
+			-- would do anything, and must never read it off its own Humanoid.
+			health = if f then math.max(0, f.body.Health) else 0,
+			maxHealth = if f then f.body.MaxHealth else 0,
 			event = eventName,
 			canReroll = f ~= nil and f.levelOffer and #f.offer > 0 and f.rerolls > 0,
 			bossHP = boss.health(),
