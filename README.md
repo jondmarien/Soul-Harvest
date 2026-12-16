@@ -4,17 +4,19 @@
 
 It's built with [Rojo](https://rojo.space/docs/v7/) and [Rokit](https://github.com/rojo-rbx/rokit): Luau lives in files on disk and syncs into Roblox Studio.
 
-> **Branch note:** `main` currently holds the project scaffold. The playable Milestone 1 prototype is on the `milestone-1` branch, and the structure below describes that code.
+> **Branch note:** `main` holds Milestone 1. Milestone 2 (seeded six-stage runs, node map, squad voting, gold, shops, events and boss results) is on the `milestone-2` branch; the structure below describes that code.
 
 ## Toolchain
 
-[Rokit](https://github.com/rojo-rbx/rokit) **1.2.0** installs the pinned tools from `rokit.toml`:
+[Rokit](https://github.com/rojo-rbx/rokit) installs the pinned tools from `rokit.toml`:
 
 | Tool | Version | Purpose |
 | --- | --- | --- |
 | [Rojo](https://rojo.space/docs/v7/) | 7.7.1 | Syncs `src/` into Studio and builds place files |
 | [StyLua](https://github.com/JohnnyMorganz/StyLua) | 2.7.0 | Luau formatter |
 | [Selene](https://github.com/Kampfkarren/selene) | 0.33.0 | Luau linter (Roblox standard library) |
+
+The headless test runner additionally needs [Lune](https://lune-org.github.io/docs) (`lune` on `PATH`); it is not yet pinned in `rokit.toml`.
 
 ## Project structure
 
@@ -25,38 +27,64 @@ RobloxVS/
 ├─ default.project.json     # Rojo project: maps src/ into the DataModel, declares Remotes
 ├─ rokit.toml               # Pinned tool versions
 ├─ selene.toml, stylua.toml # Linter / formatter config
-├─ AGENTS.md                # Rules for coding agents (Codex)
-├─ docs/m1-playtest.png     # Milestone 1 playtest screenshot (milestone-1 branch)
+├─ AGENTS.md                # Rules for coding agents
+├─ docs/m1-playtest.png     # Milestone 1 playtest screenshot
+├─ docs/m2-playtest.png     # Milestone 2 playtest screenshot
 └─ src/
    ├─ shared/               # -> ReplicatedStorage.Shared
+   │  ├─ Types.luau         # Shared types: node map, run state, results, shop state
+   │  ├─ NodeMap.luau       # Seeded six-stage map generation and validation
+   │  ├─ VoteTally.luau     # Pure squad vote tallying
    │  └─ Config/
    │     ├─ Enemies.luau    # Lost Soul stats, wave sizes, snapshot rate
    │     ├─ Heroes.luau     # Hero stats (Wanderer)
+   │     ├─ Weapons.luau    # Soul Bolt levels + Starfall evolution, Orbiting Blades
    │     ├─ SoulCards.luau  # Level-up Soul Cards and rarities
-   │     └─ Weapons.luau    # Soul Bolt levels + Starfall evolution, Orbiting Blades
+   │     ├─ Nodes.luau      # Node kind labels and icons
+   │     └─ Run.luau        # Stage/shop/vote timing, gold rates, shop catalog, boss
    ├─ server/               # -> ServerScriptService.Server
    │  ├─ Main.server.luau   # Server bootstrap
-   │  ├─ RunManager.luau    # Run loop: fixed-step simulation and enemy snapshots
-   │  ├─ HordeService.luau  # Data-only enemy horde: spawning, waves, movement
-   │  ├─ CombatService.luau # Weapons, projectiles, hit detection
-   │  ├─ ProgressionService.luau # XP, levels, Soul Card offers, PickCard handling
+   │  ├─ RunManager.luau    # Run loop: fixed-step simulation, phase machine, remote validation
+   │  ├─ HordeService.luau  # Data-only enemies: spawning, waves, movement, elite/boss spawns
+   │  ├─ CombatService.luau # Weapons, swept projectile hit detection, damage
+   │  ├─ ProgressionService.luau # XP, levels, gem pool, Soul Card offers, PickCard handling
+   │  ├─ MovementGuard.luau # Server-validated player positions for gameplay
+   │  ├─ NodeMapService.luau # Current route through the node map
+   │  ├─ VoteService.luau   # Squad voting between stages
+   │  ├─ ShopService.luau   # Shop offers, purchases, ready-up
+   │  ├─ EventService.luau  # Mystery-node events
+   │  ├─ BossService.luau   # Boss fight pacing and countdown
    │  ├─ Arena.luau         # Builds the arena
    │  └─ DataService.luau   # Stub: saved player data (planned for M3)
-   └─ client/               # -> StarterPlayer.StarterPlayerScripts.Client
-      ├─ Main.client.luau   # Client bootstrap
-      ├─ HordeRenderer.luau # Renders enemies, gems and projectiles from snapshots
-      ├─ UIController.luau  # HUD and Soul Card picker
-      └─ VFXController.luau # Damage number popups and effects
+   ├─ client/               # -> StarterPlayer.StarterPlayerScripts.Client
+   │  ├─ Main.client.luau   # Client bootstrap
+   │  ├─ HordeRenderer.luau # Renders enemies, gems, coins and projectiles from snapshots
+   │  ├─ UIController.luau  # HUD, Soul Card picker and shared UI helpers
+   │  ├─ NodeMapUI.luau     # Node map and squad vote screen
+   │  ├─ ShopUI.luau        # Shop screen
+   │  ├─ ResultsUI.luau     # Victory/defeat screen
+   │  └─ VFXController.luau # Damage number popups and effects
+   └─ tests/                # -> ServerStorage.Tests (server-only, never replicated)
+      ├─ run.luau           # Headless Lune runner for the specs in this folder
+      └─ *.spec.luau        # NodeMap, VoteTally, CarryState, Combat, MovementGuard, Progression
 ```
 
 `ReplicatedStorage.Remotes` (declared in `default.project.json`):
 
 | Remote | Direction / purpose |
 | --- | --- |
-| `SyncEnemies` | Server → clients: horde snapshots for rendering |
-| `PickCard` | Client → server: the Soul Card a player chose (validated on the server) |
+| `SyncEnemies` | Server → clients: horde, gem, projectile and player-center snapshots |
+| `PickCard` | Server → clients: HUD and Soul Card offers; client → server: the picked card |
+| `VoteNode` | Server → clients: vote state; client → server: a vote for the next node |
+| `RunState` | Server → clients: phase, stage, timer, gold, health, boss state |
+| `ShopState` | Server → clients: shop offers, prices, remaining stock, ready list |
+| `ShopBuy` | Client → server: buy a shop item for the current visit |
+| `ShopReady` | Client → server: mark yourself ready to leave the shop |
+| `RunResults` | Server → clients: the end-of-run results payload |
+| `ResultsReturn` | Client → server: restart from the results screen |
 | `DamageNumbers` | Server → clients: damage popup events |
-| `VoteNode` | Squad voting on the next node (node map, Milestone 2) |
+
+Every client-originated remote is validated in `RunManager.handle` for argument types, ranges, a per-remote rate limit, and whether the request is legal for that player's current phase.
 
 ## Getting started
 
@@ -95,12 +123,23 @@ stylua --check src   # check formatting
 stylua src           # apply formatting
 ```
 
+### Tests
+
+The specs in `src/tests` are plain Roblox modules that `require` through `game:GetService(...)`. `src/tests/run.luau` builds the small slice of the Roblox global surface they need on top of Lune, so they run headlessly without Studio:
+
+```powershell
+lune run src/tests/run.luau          # every spec
+lune run src/tests/run.luau Combat   # only specs whose name matches
+```
+
+It exits non-zero on any failure. Only pure modules are covered; nothing that needs a live DataModel is loaded.
+
 ## Milestone status
 
 | Milestone | Scope | Status |
 | --- | --- | --- |
-| M1 | Playable bullet heaven prototype | ✅ Done on branch `milestone-1` (not yet merged into `main`) |
-| M2 | Node map + squad voting | 🚧 In progress (Codex) |
+| M1 | Playable bullet heaven prototype | ✅ Done, merged into `main` |
+| M2 | Seeded six-stage runs, node map, squad voting, gold, shops, events, boss results | ✅ Done on branch `milestone-2` |
 | M3 | Saved data + hub + co-op revives | Planned |
 | M4 | Soul Shop + earn-only gacha | Planned |
 | M5 | Dailies + streaks | Planned |
@@ -108,9 +147,11 @@ stylua src           # apply formatting
 
 ## Code rules
 
-- **Server-authoritative:** the server owns game state (enemies, damage, XP, level-ups, rewards). The client renders, plays effects and sends requests.
+- **Server-authoritative:** the server owns game state (enemies, damage, XP, level-ups, rewards, gold, shop stock). The client renders, plays effects and sends requests.
 - **Validate every RemoteEvent/RemoteFunction on the server:** argument types, ranges, rate limits, and whether the request is legal for that player's current state. Never trust the client.
+- **Player positions are claims, not facts.** Characters are client-owned, so gameplay reads the server-accepted position from `MovementGuard` rather than the raw `HumanoidRootPart`.
 - **`--!strict` Luau** in every file.
 - Use the `task` library instead of `wait`/`spawn`/`delay`. Enemies are data-only (no Humanoids), simulated on the server and rendered on the client.
+- Tuning data lives in `src/shared/Config`, typed and frozen.
 
 See [`AGENTS.md`](AGENTS.md) for the full rules.

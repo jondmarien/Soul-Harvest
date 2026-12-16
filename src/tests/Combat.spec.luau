@@ -29,7 +29,16 @@ local function fighter(pos: Vector3, evolved: boolean): any
 end
 
 local function enemy(id: number, pos: Vector3): any
-	return { id = id, pos = pos, hp = 100000, speed = 7, bladeReady = {} }
+	return {
+		id = id,
+		pos = pos,
+		hp = 100000,
+		speed = 7,
+		radius = souls.LostSoul.radius,
+		damage = souls.LostSoul.contactDamage,
+		kind = "Soul",
+		bladeReady = {},
+	}
 end
 
 -- One simulation step at the shipped bolt speed, the 30 Hz step RunManager uses.

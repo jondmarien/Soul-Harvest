@@ -20,12 +20,18 @@ export type Fighter = {
 	pickup: number,
 	nextShot: number,
 	safeUntil: number,
-	lastRequest: number,
+	gold: number,
+	rerolls: number,
+	rerollsBought: number,
+	pending: number,
+	levelOffer: boolean,
 	offer: { string },
 	ticket: number,
 	owned: { [string]: number },
 }
-type Gem = { pos: Vector3, value: number, target: Fighter?, render: number }
+-- Gems carry XP and gold, may expire, and each live one gets a monotonic render
+-- ID. The slot key is a pool index and is reused freely; the render ID is not.
+type Gem = { gold: number, expires: number?, pos: Vector3, value: number, target: Fighter?, render: number }
 
 local Progression = {}
 local fighters: { [Player]: Fighter } = {}
@@ -36,43 +42,70 @@ local nextSlot, nextRender, nextTicket = 0, 0, 0
 local rng = Random.new()
 local now = 0
 
-function Progression.track(player: Player, body: Humanoid, pos: Vector3, time: number): Fighter
-	local current = fighters[player]
-	if current and current.body == body then
-		current.pos = pos
-		return current
-	end
-	body.MaxHealth = hero.maxHealth
-	body.Health = hero.maxHealth
-	body.WalkSpeed = hero.moveSpeed
-	local fighter: Fighter = {
+function Progression.export(f: Fighter)
+	return {
+		level = f.level,
+		xp = f.xp,
+		needed = f.needed,
+		boltLevel = f.boltLevel,
+		evolved = f.evolved,
+		damage = f.damage,
+		fireRate = f.fireRate,
+		pickup = f.pickup,
+		owned = table.clone(f.owned),
+		health = f.body.Health,
+		maxHealth = f.body.MaxHealth,
+		speed = f.body.WalkSpeed,
+		gold = f.gold,
+		rerolls = f.rerolls,
+		rerollsBought = f.rerollsBought,
+		pending = f.pending,
+		offer = table.clone(f.offer),
+		levelOffer = f.levelOffer,
+		ticket = f.ticket,
+		safeUntil = f.safeUntil,
+	}
+end
+export type Carry = typeof(Progression.export({} :: Fighter))
+function Progression.build(player: Player, body: Humanoid, pos: Vector3, c: Carry?): Fighter
+	body.MaxHealth = if c then c.maxHealth else hero.maxHealth
+	body.Health = if c then c.health else hero.maxHealth
+	body.WalkSpeed = if c then c.speed else hero.moveSpeed
+	local f: Fighter = {
 		player = player,
 		body = body,
 		pos = pos,
-		level = 1,
-		xp = 0,
-		needed = hero.firstLevelXP,
-		boltLevel = 1,
-		evolved = false,
-		damage = 1,
-		fireRate = 1,
-		pickup = hero.pickupRadius,
-		nextShot = time,
-		safeUntil = time + 3,
-		lastRequest = -1,
-		offer = {},
-		ticket = 0,
-		owned = {},
+		level = if c then c.level else 1,
+		xp = if c then c.xp else 0,
+		needed = if c then c.needed else hero.firstLevelXP,
+		boltLevel = if c then c.boltLevel else 1,
+		evolved = if c then c.evolved else false,
+		damage = if c then c.damage else 1,
+		fireRate = if c then c.fireRate else 1,
+		pickup = if c then c.pickup else hero.pickupRadius,
+		nextShot = 0,
+		safeUntil = if c then c.safeUntil else 3,
+		offer = if c then table.clone(c.offer) else {},
+		ticket = if c then c.ticket else 0,
+		owned = if c then table.clone(c.owned) else {},
+		gold = if c then c.gold else 0,
+		rerolls = if c then c.rerolls else 0,
+		rerollsBought = if c then c.rerollsBought else 0,
+		pending = if c then c.pending else 0,
+		levelOffer = if c then c.levelOffer else false,
 	}
-	fighters[player] = fighter
-	return fighter
+	return f
 end
-
+function Progression.track(player: Player, body: Humanoid, pos: Vector3, carry: Carry?): Fighter
+	local f = Progression.build(player, body, pos, carry)
+	fighters[player] = f
+	return f
+end
 function Progression.remove(player: Player)
 	fighters[player] = nil
 end
 
-function Progression.drop(pos: Vector3, value: number)
+function Progression.drop(pos: Vector3, value: number, gold: number)
 	-- A slot is reused only after it is freed by a pickup, so an uncollected gem
 	-- keeps its place and its XP until someone collects it. The pool merges into
 	-- the nearest existing gem only when every slot is genuinely occupied.
@@ -86,7 +119,9 @@ function Progression.drop(pos: Vector3, value: number)
 			end
 		end
 		if nearest then
-			gems[nearest].value += value
+			local gem = gems[nearest]
+			gem.value += value
+			gem.gold += gold
 		end
 		return
 	end
@@ -94,18 +129,18 @@ function Progression.drop(pos: Vector3, value: number)
 	nextRender += 1
 	-- A reused slot carries a fresh render ID so the client spawns the gem at its
 	-- own position instead of sliding an unrelated sprite across the arena.
-	gems[slot] = { pos = pos, value = value, target = nil, render = nextRender }
+	gems[slot] = { pos = pos, value = value, gold = gold, target = nil, expires = nil, render = nextRender }
+end
+function Progression.expire(at: number)
+	for _, gem in gems do
+		gem.expires = gem.expires or at
+	end
 end
 
-local function levelUp(f: Fighter)
-	if f.xp < f.needed or #f.offer > 0 then
-		return
-	end
-	f.xp -= f.needed
-	f.needed += hero.xpGrowth
-	f.level += 1
-	f.boltLevel = math.min(f.level, #bolt.levels)
-	local pool = {}
+function Progression.offer(f: Fighter, levelOffer: boolean, reroll: boolean?)
+	f.levelOffer = levelOffer
+	table.clear(f.offer)
+	local pool: { string } = {}
 	for key, card in cards do
 		if card.rarity ~= "Evolution" then
 			table.insert(pool, key)
@@ -122,25 +157,25 @@ local function levelUp(f: Fighter)
 	end
 	nextTicket += 1
 	f.ticket = nextTicket
-	f.safeUntil = math.max(f.safeUntil, now + hero.choiceShield)
+	if not reroll then
+		f.safeUntil = math.max(f.safeUntil, now + hero.choiceShield)
+	end
 end
 
-local function choose(player: Player, ticket: unknown, id: unknown)
-	local f = fighters[player]
-	if not f or now - f.lastRequest < 0.2 then
-		return
+function Progression.choose(f: Fighter, ticket: number, id: string, action: string?): boolean
+	if ticket ~= f.ticket or #f.offer == 0 or f.body.Health <= 0 or f.body.Parent ~= f.player.Character then
+		return false
 	end
-	f.lastRequest = now
-	if
-		typeof(ticket) ~= "number"
-		or ticket ~= f.ticket
-		or typeof(id) ~= "string"
-		or #id > 32
-		or not table.find(f.offer, id)
-		or f.body.Health <= 0
-		or f.body.Parent ~= player.Character
-	then
-		return
+	if action == "reroll" then
+		if not f.levelOffer or f.rerolls <= 0 then
+			return false
+		end
+		f.rerolls -= 1
+		Progression.offer(f, true, true)
+		return true
+	end
+	if (action ~= nil and action ~= "pick") or not table.find(f.offer, id) then
+		return false
 	end
 	table.clear(f.offer)
 	f.safeUntil = math.min(f.safeUntil, now + 0.65)
@@ -157,16 +192,14 @@ local function choose(player: Player, ticket: unknown, id: unknown)
 		f.body.MaxHealth += card.health
 		f.body.Health += card.health
 	end
+	return true
 end
 
-function Progression.init()
-	pick.OnServerEvent:Connect(choose)
-end
-
-function Progression.step(active: { Fighter }, time: number, dt: number)
+function Progression.step(active: { Fighter }, time: number, dt: number, allowOffers: boolean)
 	now = time
 	for id, gem in gems do
-		local target = gem.target
+		local forced = gem.expires ~= nil and time >= gem.expires
+		local target = if forced then nil else gem.target
 		if target and (fighters[target.player] ~= target or target.body.Health <= 0) then
 			target = nil
 			gem.target = nil
@@ -175,7 +208,7 @@ function Progression.step(active: { Fighter }, time: number, dt: number)
 			local best = math.huge
 			for _, f in active do
 				local dist = (f.pos - gem.pos).Magnitude
-				if dist <= f.pickup and dist < best and f.body.Health > 0 then
+				if (forced or dist <= f.pickup) and dist < best and f.body.Health > 0 then
 					best, target = dist, f
 				end
 			end
@@ -183,8 +216,9 @@ function Progression.step(active: { Fighter }, time: number, dt: number)
 		end
 		if target then
 			local offset = target.pos - gem.pos
-			if offset.Magnitude <= 2 + hero.magnetSpeed * dt then
+			if forced or offset.Magnitude <= 2 + hero.magnetSpeed * dt then
 				target.xp += gem.value
+				target.gold += gem.gold
 				gems[id] = nil
 				table.insert(free, id)
 			else
@@ -193,8 +227,17 @@ function Progression.step(active: { Fighter }, time: number, dt: number)
 		end
 	end
 	for _, f in active do
-		if f.body.Health > 0 then
-			levelUp(f)
+		if allowOffers and f.body.Health > 0 and #f.offer == 0 then
+			if f.pending > 0 then
+				f.pending -= 1
+				Progression.offer(f, false)
+			elseif f.xp >= f.needed then
+				f.xp -= f.needed
+				f.needed += hero.xpGrowth
+				f.level += 1
+				f.boltLevel = math.min(f.boltLevel + 1, #bolt.levels)
+				Progression.offer(f, true)
+			end
 		end
 	end
 end
@@ -217,12 +260,18 @@ end
 function Progression.snapshot(): { Vector3 }
 	local packed = {}
 	for _, gem in gems do
-		table.insert(packed, Vector3.new(gem.pos.X, gem.render, gem.pos.Z))
+		-- The client picks its sprite pool from the sign of Y (coins render below
+		-- zero, gems above) and keys the sprite by the signed value inside that
+		-- pool. The magnitude is therefore the gem's stable render ID, and it is
+		-- drawn from its own counter rather than from the reusable slot index.
+		local render = if gem.gold > 0 then -gem.render else gem.render
+		table.insert(packed, Vector3.new(gem.pos.X, render, gem.pos.Z))
 	end
 	return packed
 end
 
 function Progression.reset()
+	now = 0
 	table.clear(fighters)
 	table.clear(gems)
 	table.clear(free)

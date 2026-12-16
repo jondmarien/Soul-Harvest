@@ -119,7 +119,70 @@ local function choice(parent: Frame, index: number)
 	}
 end
 
-function UI.init()
+local types = require(storage.Shared.Types)
+local nodes = require(storage.Shared.Config.Nodes)
+UI.panel = panel
+UI.label = label
+local focusTarget: TextButton? = nil
+function UI.focus(button: TextButton?)
+	focusTarget = button
+	task.defer(function()
+		if focusTarget ~= button then
+			return
+		end
+		if
+			button
+			and button.Selectable
+			and (input.GamepadEnabled or input.PreferredInput == Enum.PreferredInput.Gamepad)
+		then
+			local parent = button.Parent
+			while parent and parent:IsA("GuiObject") do
+				if not parent.Visible then
+					return
+				end
+				parent = parent.Parent
+			end
+			if not parent or not parent:IsA("ScreenGui") then
+				return
+			end
+			guiService.SelectedObject = button
+		else
+			guiService.SelectedObject = nil
+		end
+	end)
+end
+function UI.overlay(screen: ScreenGui, name: string): Frame
+	local root = panel(screen, scale(0, 0), scale(1, 1), ink)
+	root.Name = name
+	root.BackgroundTransparency = 0.06
+	root.Visible = false
+	return root
+end
+function UI.button(parent: Instance, text: string, pos: UDim2, size: UDim2): TextButton
+	local b = Instance.new("TextButton")
+	b.Position = pos
+	b.Size = size
+	b.Font = Enum.Font.BuilderSansBold
+	b.TextScaled = true
+	b.TextWrapped = true
+	b.Text = text
+	b.TextColor3 = white
+	b.BackgroundColor3 = rgb(23, 115, 112)
+	b.Selectable = true
+	local cap = Instance.new("UITextSizeConstraint")
+	cap.MaxTextSize = 21
+	cap.Parent = b
+	local bounds = Instance.new("UISizeConstraint")
+	bounds.MinSize = Vector2.new(0, 44)
+	bounds.MaxSize = Vector2.new(2000, 110)
+	bounds.Parent = b
+	round(b, 10)
+	b.Parent = parent
+	return b
+end
+
+type Mount = (ScreenGui) -> (types.RunState) -> ()
+function UI.init(mapInit: Mount, shopInit: (ScreenGui) -> (types.RunState, boolean) -> (), resultsInit: Mount)
 	local screen = Instance.new("ScreenGui")
 	screen.Name = "SoulHUD"
 	screen.ResetOnSpawn = false
@@ -139,6 +202,17 @@ function UI.init()
 	local hp, hpText = bar(hud, 0.12, rgb(229, 69, 98))
 	local xp, xpText = bar(hud, 0.56, rgb(32, 174, 157))
 
+	local strip = panel(hud, UDim2.new(0.5, 0, 1, 5), UDim2.new(1, 0, 0, 28), ink)
+	strip.AnchorPoint = Vector2.new(0.5, 0)
+	local stripSize = Instance.new("UISizeConstraint")
+	stripSize.MaxSize = Vector2.new(530, 32)
+	stripSize.Parent = strip
+	round(strip, 9)
+	local status = label(strip, "", scale(0.015, 0.06), scale(0.97, 0.88), mint, 17)
+	local updateMap = mapInit(screen)
+	local updateShop = shopInit(screen)
+	local updateResults = resultsInit(screen)
+	local blocked = false
 	local shade = panel(screen, scale(0, 0), scale(1, 1), rgb(6, 9, 22))
 	shade.Visible = false
 	shade.BackgroundTransparency = 0.34
@@ -153,7 +227,14 @@ function UI.init()
 	local options = { choice(modal, 1), choice(modal, 2), choice(modal, 3) }
 	local ticket = 0
 	local current: { string } = {}
+	local reroll = UI.button(modal, "Reroll", scale(0.54, 0.89), scale(0.38, 0.11))
+	reroll.Visible = false
+	reroll.NextSelectionUp = options[2].button
+	reroll.Activated:Connect(function()
+		pick:FireServer(ticket, "", "reroll")
+	end)
 	for i, option in options do
+		option.button.NextSelectionDown = reroll
 		option.button.NextSelectionLeft = options[(i + 1) % 3 + 1].button
 		option.button.NextSelectionRight = options[i % 3 + 1].button
 		option.button.Activated:Connect(function()
@@ -163,22 +244,48 @@ function UI.init()
 		end)
 	end
 
-	local function focusCard()
-		if shade.Visible then
-			guiService.SelectedObject = if input.PreferredInput == Enum.PreferredInput.Gamepad
-				then options[1].button
-				else nil
-		end
-	end
-	input:GetPropertyChangedSignal("PreferredInput"):Connect(focusCard)
-
+	input:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+		UI.focus(focusTarget)
+	end)
 	local function close()
 		if shade.Visible then
 			shade.Visible = false
-			guiService.SelectedObject = nil
+			if focusTarget and focusTarget:IsDescendantOf(shade) then
+				UI.focus(nil)
+			end
 		end
 	end
 	player.CharacterRemoving:Connect(close)
+	storage.Remotes.RunState.OnClientEvent:Connect(function(state: types.RunState)
+		local phase = state.phase
+		blocked = not state.alive or phase == "Results" or phase == "Vote" or phase == "Interlude"
+		if blocked then
+			close()
+		end
+		reroll.Visible = state.canReroll
+		shield.Size = scale(if state.canReroll then 0.53 else 1, 0.08)
+		local caption = nodes[state.nodeKind].label
+		if not state.alive then
+			caption = "Spectating"
+		elseif phase == "Interlude" then
+			caption = "Stage cleared"
+		elseif phase == "Event" then
+			caption = state.event
+		elseif phase == "Boss" then
+			caption = string.format("Boss %d HP  /  Burst %ds", state.bossHP, math.ceil(state.burstIn))
+		end
+		status.Text = string.format(
+			"%d/%d   •   %s   •   %ds   •   %d gold",
+			state.stage,
+			state.totalStages,
+			caption,
+			math.ceil(state.timeLeft),
+			state.gold
+		)
+		updateMap(state)
+		updateShop(state, shade.Visible)
+		updateResults(state)
+	end)
 	local trackedBody: Humanoid? = nil
 	pick.OnClientEvent:Connect(
 		function(
@@ -215,7 +322,7 @@ function UI.init()
 			lv.Text = "LV " .. level
 			weapon.Text = if evolved then "STARFALL" else "BOLT  " .. rank
 			timer.Text = string.format("%02d:%02d", math.floor(time / 60), math.floor(time % 60))
-			if #offer == 0 then
+			if blocked or #offer == 0 then
 				close()
 				return
 			end
@@ -227,7 +334,7 @@ function UI.init()
 					option.show(offer[i])
 				end
 				shade.Visible = true
-				task.defer(focusCard)
+				UI.focus(options[1].button)
 			end
 		end
 	)

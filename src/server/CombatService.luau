@@ -1,7 +1,6 @@
 --!strict
 local storage = game:GetService("ReplicatedStorage")
 local weapons = require(storage.Shared.Config.Weapons)
-local radius = require(storage.Shared.Config.Enemies).LostSoul.radius
 local horde = require(script.Parent.HordeService)
 local progression = require(script.Parent.ProgressionService)
 local blades, bolt = weapons.OrbitingBlades, weapons.SoulBolt
@@ -84,7 +83,7 @@ local function orbit(f: progression.Fighter, enemies: Enemies, time: number)
 		for _, enemy in enemies do
 			if
 				time >= (enemy.bladeReady[f.player] or 0)
-				and (enemy.pos - pos).Magnitude <= radius + blades.hitRadius
+				and (enemy.pos - pos).Magnitude <= enemy.radius + blades.hitRadius
 			then
 				enemy.bladeReady[f.player] = time + blades.cooldown
 				strike(enemy, blades.damage * f.damage)
@@ -115,7 +114,7 @@ function Combat.step(active: { progression.Fighter }, enemies: Enemies, time: nu
 		local first: horde.Enemy? = nil
 		local best = math.huge
 		for _, enemy in enemies do
-			local entry = Combat.entryTime(shot.pos, travel, enemy.pos, radius + bolt.radius)
+			local entry = Combat.entryTime(shot.pos, travel, enemy.pos, enemy.radius + bolt.radius)
 			if entry and entry < best then
 				first, best = enemy, entry
 			end
